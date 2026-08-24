@@ -53,7 +53,11 @@ crt.gotoXY(12, 0);
 crt.clrEol();
 ```
 
-## Tips
+## The [Grid](https://github.com/tiadrop/grid) layer
+
+Because EGAText is itself a *live view* of a `Grid`, we can freely use all of Grid's features for our virtual screens.
+
+## Custom Fonts
 
 ```ts
 // import .BMF fonts
@@ -70,12 +74,18 @@ const pngFont = Array.from(
 	{ length: 256 },
 	(_, i) => lightMap.crop(i * 32, 0, 32, 32)
 );
+```
 
+## String export
+
+```
 // render to string
 console.log(screen.toString());
 // or to HTML
 document.body.innerHTML = screen.toHTML({
 	blinkClass: "flashing"
 });
+// or with ANSI colour codes
+console.log(screen.toANSIUnicode());
 
 ```

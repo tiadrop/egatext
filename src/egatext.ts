@@ -128,7 +128,7 @@ export class EGAText<G extends Grid<EGATextCell> = Grid<EGATextCell>> {
 
 			let target: HTMLCanvasElement | CanvasContainer;
 			if (typeof renderOptions.target == "string") {
-				target = document.getElementById(renderOptions.target) as HTMLCanvasElement;
+				target = document.querySelector(renderOptions.target) as HTMLCanvasElement;
 				if (!target || !(target instanceof HTMLCanvasElement)) {
 					throw new Error("Selector did not yield a valid render target");
 				}
