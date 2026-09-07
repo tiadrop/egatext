@@ -1,13 +1,13 @@
 import { Grid, type GridBase } from "@xtia/grid";
 import { byte437ToWideChar, wideCharToByte437 } from "./cp437.js";
-import { AutoRenderOptions, BackgroundColour, CanvasContainer, CrtFont, CRTOptions, EGAData, EGATextCell, ForegroundColour, HTMLOptions, LineSet, NonFunction, Pen } from "./types.js";
+import { AutoRenderOptions, BackgroundColour, BlinkScheduler, CanvasContainer, CrtFont, CRTOptions, EGAData, EGATextCell, ForegroundColour, HTMLOptions, LineSet, NonFunction, Pen } from "./types.js";
 import { parseRGBA, RGBA } from "@xtia/rgba";
 import { renderRGBAPipe } from "@xtia/pipe2d-image";
 import { egaPalette } from "@xtia/rgba/palettes";
 import { lineSets } from "./charsets.js";
 import { toANSIUnicode, toANSIBytes, writeANSI, WriteAnsiOptions } from "./ansi.js";
 
-const BLINK_RATE = 2.1666; //hz
+const STANDARD_BLINK_RATE = 2.1666; //hz
 
 const black = new RGBA(0, 0, 0);
 
@@ -33,7 +33,7 @@ const bytesToCell = (bytes: Uint8ClampedArray): EGATextCell => {
 	return {fg, bg, blink, char};
 }
 
-const blinkManager = (() => {
+export const createBlinkScheduler = (rateHz: number): BlinkScheduler => {
 	const entries: {fn: () => void}[] = [];
 	let state = false;
 	let intervalId: ReturnType<typeof setInterval> | null = null;
@@ -41,7 +41,7 @@ const blinkManager = (() => {
 		intervalId = setInterval(() => {
 			state = !state;
 			[...entries].forEach(e => e.fn());
-		}, 500 / BLINK_RATE);
+		}, 500 / rateHz);
 	};
 	const stop = () => clearInterval(intervalId!);
 
@@ -59,7 +59,9 @@ const blinkManager = (() => {
 		},
 		get state() { return state }
 	}
-})();
+};
+
+const standardBlinkScheduler = createBlinkScheduler(STANDARD_BLINK_RATE);
 
 
 function getLineSet(styleOrHoriz: LineSet | 1 | 2, vert?: 1 | 2): LineSet {
@@ -137,6 +139,8 @@ export class EGAText<G extends Grid<EGATextCell> = Grid<EGATextCell>> {
 			const canvasRef = new WeakRef(target instanceof HTMLCanvasElement ? target : target.element);
 
 			let renderQueued = false;
+
+			const blinkManager = renderOptions.blinkScheduler ?? standardBlinkScheduler;
 
 			const scheduleRender = () => {
 				if (renderQueued) return;
@@ -417,7 +421,7 @@ export class EGAText<G extends Grid<EGATextCell> = Grid<EGATextCell>> {
 					: target.element
 			}
 			const targetCtx = (targetCanvas as HTMLCanvasElement)?.getContext("2d");
-			const cellPipe = blinkManager.state ? blinkPipe : grid.valuePipe;
+			const cellPipe = standardBlinkScheduler.state ? blinkPipe : grid.valuePipe;
 			let requiresFlip = false;
 			let requiresClear = false;
 			for (let y = 0; y < grid.height; y++) {
@@ -460,7 +464,7 @@ export class EGAText<G extends Grid<EGATextCell> = Grid<EGATextCell>> {
 		}
 
 		const ref = new WeakRef(rendertoCanvas);
-		const unregister = blinkManager.register(() => {
+		const unregister = standardBlinkScheduler.register(() => {
 			if (!ref.deref()) unregister();
 		});
 
@@ -614,12 +618,14 @@ export class CRT<T extends EGAText = EGAText> {
 		}
 	}
 
-	writeBytes(...bytes: (number | number[])[]) {
+	writeBytes(...bytes: (number | number[] | Uint8Array | Uint8ClampedArray)[]) {
 		const pen = this.getPen();
-		bytes.forEach(b => Array.isArray(b)
-			? b.forEach(c => this.writeByte(c, pen))
-			: this.writeByte(b, pen)
-		)
+		this.screen.grid.batchUpdate(() => {
+			bytes.forEach(b => typeof b == "object"
+				? b.forEach(c => this.writeByte(c, pen))
+				: this.writeByte(b, pen)
+			)
+		});
 	}
 
 	/**
@@ -627,7 +633,6 @@ export class CRT<T extends EGAText = EGAText> {
 	 * @param s Text to write
 	 */
 	write(...s: (string | number)[]) {
-		const pen = this.getPen();
 		this.screen.grid.batchUpdate(() => {
 			[...s.join("")].forEach(char => {
 				if (char == "\n" || char == "\r") {
@@ -659,7 +664,9 @@ export class CRT<T extends EGAText = EGAText> {
 	 * @param options 
 	 */
 	writeANSI(ansiData: Uint8Array | Uint8ClampedArray, options: WriteAnsiOptions = {}) {
-		writeANSI(this, ansiData, options);
+		this.screen.grid.batchUpdate(() => {
+			writeANSI(this, ansiData, options);
+		});
 	}
 
 	writeLORD(text: string, options: LORDOptions = {}) {
@@ -667,46 +674,48 @@ export class CRT<T extends EGAText = EGAText> {
 		let expectingBackground = false;
 		const initialBackground = this.background;
 		const initialForeground = this.foreground;
-		[...text].forEach(char => {
-			if (expectingForeground) {
-				expectingForeground = false;
+		this.screen.grid.batchUpdate(() => {
+			[...text].forEach(char => {
+				if (expectingForeground) {
+					expectingForeground = false;
+					if (char == "`") {
+						this.write("`");
+						return;
+					}
+					if (char in lordCodes) {
+						this.foreground = lordCodes[char as keyof typeof lordCodes];
+					} else {
+						this.write("`" + char);
+					}
+					return;
+				}
+				if (expectingBackground) {
+					expectingBackground = false;
+					if (char == "¬") {
+						this.write("¬");
+						return;
+					}
+					if (char in lordCodes && lordCodes[char] < 8) {
+						this.background = lordCodes[char as keyof typeof lordCodes] as BackgroundColour;
+					} else {
+						this.write("¬" + char);
+					}
+					return;
+				}
 				if (char == "`") {
-					this.write("`");
+					expectingForeground = true;
 					return;
 				}
-				if (char in lordCodes) {
-					this.foreground = lordCodes[char as keyof typeof lordCodes];
-				} else {
-					this.write("`" + char);
-				}
-				return;
-			}
-			if (expectingBackground) {
-				expectingBackground = false;
-				if (char == "¬") {
-					this.write("¬");
+				if (char == "¬" && options.allowBackground) {
+					expectingBackground = true;
 					return;
 				}
-				if (char in lordCodes && lordCodes[char] < 8) {
-					this.background = lordCodes[char as keyof typeof lordCodes] as BackgroundColour;
-				} else {
-					this.write("¬" + char);
-				}
-				return;
+				this.write(char);
+			});
+			if (options.persistColourChanges) {
+				this.foreground = initialForeground;
+				this.background = initialBackground;
 			}
-			if (char == "`") {
-				expectingForeground = true;
-				return;
-			}
-			if (char == "¬" && options.allowBackground) {
-				expectingBackground = true;
-				return;
-			}
-			this.write(char);
 		});
-		if (options.persistColourChanges) {
-			this.foreground = initialForeground;
-			this.background = initialBackground;
-		}
 	}
 }

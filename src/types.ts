@@ -41,6 +41,11 @@ export type EGAData = {
 	readonly data: Uint8ClampedArray;
 }
 
+export type BlinkScheduler = {
+	register(fn: () => void): () => void;
+	readonly state: boolean;
+}
+
 export type AutoRenderOptions = {
 	font: CrtFont;
 	target: HTMLCanvasElement | CanvasContainer | string;
@@ -50,7 +55,8 @@ export type AutoRenderOptions = {
 		readonly y: number;
 		readonly width: number;
 		readonly height: number;
-	}
+	};
+	blinkScheduler?: BlinkScheduler;
 }
 
 export type HTMLOptions = {

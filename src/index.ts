@@ -1,4 +1,4 @@
-export { EGAText, type CRT } from "./egatext.js";
+export { EGAText, type CRT, createBlinkScheduler } from "./egatext.js";
 export { loadBmfFont, loadSheetFont } from "./fonts.js";
 export { namedChars, accentedLetters, blockChars, lineSets } from "./charsets.js";
 export { CrtFont, LineSet, ForegroundColour, BackgroundColour, EGATextCell, Pen, EGAData } from "./types.js";
