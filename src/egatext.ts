@@ -712,7 +712,7 @@ export class CRT<T extends EGAText = EGAText> {
 				}
 				this.write(char);
 			});
-			if (options.persistColourChanges) {
+			if (!options.persistColourChanges) {
 				this.foreground = initialForeground;
 				this.background = initialBackground;
 			}
